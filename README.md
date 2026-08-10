@@ -67,10 +67,12 @@ CUDA_VISIBLE_DEVICES=0 uv run evaluate.py \
 batch에 vmap하므로 호출 하나하나는 여전히 unbatched state를 받는다
 (per-scenario 의미는 동일). 따라서 **제출물은 JAX-traceable해야 한다**
 (아래 제약 섹션 참조; batch 안에서 예외가 나면 그 batch 전체가 0점 처리됨).
-시나리오 순회 순서는 shard 파일순×레코드순으로 고정되어 batch 크기와
-무관하게 동일하다. 단, batch 크기가 다르면 XLA가 다른 커널을 컴파일해
-per-step 수치가 미세하게 달라지고 closed-loop 증폭으로 점수가 조금 달라질
-수 있다.
+시나리오 순회는 waymax 기본 파이프라인을 사용한다. 단일 파일 데이터셋(공식
+평가셋)에서는 레코드 순서 = 파일 내 순서로 고정된다. `@N` shard 데이터셋에서는
+병렬 interleave 때문에 순회 순서가 파일순이 아닐 수 있으나, 모든 레코드가
+정확히 한 번씩 평가되고 episode별 점수는 순서·batch 구성과 무관하므로 전체
+평균 점수는 동일하다. 단, batch 크기가 다르면 XLA가 다른 커널을 컴파일해 per-step 수치가
+미세하게 달라질 수 있다.
 
 ## 시뮬레이션 구성
 
@@ -81,17 +83,18 @@ per-step 수치가 미세하게 달라지고 closed-loop 증폭으로 점수가 
 - episode: 9초(91 step) 중 warmup 11 step 후 80 step 전체 시뮬레이션.
   **충돌(overlap) 또는 도로이탈(offroad_in_box)이 한 번이라도 발생하면
   해당 시나리오는 0점** (점수식의 곱셈 게이트).
-- sdc_paths는 만들지 않는다 (roadgraph-free metric만 사용).
 
-## 참가자에게 주어지는 입력 (미래 정보 차단)
+## 참가자에게 주어지는 입력 (expert log 차단)
 
 매 step, planner는 `waymax.datatypes.SimulatorState`를 받는다. 단:
 
-- `log_trajectory` / `log_traffic_light`의 **현재 timestep 이후는 모두
-  invalid 처리 + 값 0으로 소거**된다.
-- 유일한 예외: **ego의 마지막 logged 위치(x, y)는 goal로 남겨진다** — 그
-  프레임의 나머지 필드(속도, yaw 등)는 다른 미래와 똑같이 소거된다.
+- `log_trajectory`는 **전체가 invalid 처리 + 값 0으로 소거**된다. 유일한
+  예외: **ego의 마지막 logged 위치(x, y)는 goal로 남겨진다**. 
   추출 예시는 `submission_example_const_vel/actor.py`의 `get_goal_xy` 참조.
+- 관측은 `sim_trajectory`로 한다: warmup 히스토리(step 0~10)와 지금까지의
+  rollout이 들어 있고, 비-ego 객체는 logged 궤적을 그대로 재생한다.
+  현재 timestep 이후는 invalid.
+- `log_traffic_light`는 현재 timestep까지 보인다.
 - observation 정의 / feature extraction은 전적으로 참가자 코드 몫이다.
 
 ## 제출물 형식
@@ -107,13 +110,14 @@ def create_actor(submission_dir: str) -> waymax.agents.actor_core.WaymaxActorCor
 - **`init`/`select_action`은 JAX-traceable해야 한다** (아래 제약 섹션).
 - weight 파일 등은 같은 디렉토리에 두고 `submission_dir` 기준으로 로드.
 - (선택) 모듈 상수 `BATCH_SIZE = N`을 선언하면 그 batch 크기로 평가된다
-  (선언 없으면 64). 채점은 **RTX ????(??GB) 1장**에서 수행되므로 본인 모델이
+  (선언 없으면 64). 채점은 **RTX ????(??GB) 1장**(TBA)에서 수행되므로 본인 모델이
   감당할 수 있는 값을 선언할 것 — 너무 크면 OOM으로 제출이 실패하고, 너무
-  작으면 느려져 평가 시간 제한에 걸릴 수 있다.
+  작으면 느려져 평가 시간 제한(30분)에 걸릴 수 있다.
 - `select_action(params=None, state, actor_state, rng)`이 반환하는
   `WaymaxActorOutput.action`:
   - `data`: float32 `(2,)` = (가속도, 조향), 각각 [-1, 1]
-    (내부적으로 ±6.0 m/s², ±0.3 curvature로 스케일)
+    (내부적으로 ±6.0 m/s², ±0.3 curvature로 스케일). 범위 밖 값(±inf 포함)은
+    [-1, 1]로 clip되고, NaN 성분은 0.0으로 치환된다.
   - `valid`: bool `(1,)`
 - 예시: `submission_example_const_vel/` (등속 주행 planner),
   `submission_example_vmax_sac/` (V-Max SAC baseline).
@@ -135,6 +139,8 @@ rideflux_score = (7·clip(progress_ratio,0,1) + 3·comfort)/10 × (1−overlap) 
 
 최종 점수 = 전체 시나리오의 rideflux_score 평균. 참가자 코드가 특정
 시나리오에서 예외를 던지면 해당 시나리오는 0점 처리(`error` 컬럼 표시).
+
+제한시간(30분) 초과하면 0점처리: testset 대략 5만 시나리오 (베이스라인모델 5분30초 @RTX4090)
 
 ## 제약: JAX-traceable 코드
 
