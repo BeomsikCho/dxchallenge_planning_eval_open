@@ -13,10 +13,12 @@ Setup (mirrors the V-Max baseline evaluation):
     horizon.
   - NaN action components are replaced with 0.0 before the dynamics step
     (equivalent to a legal coast action); inf is absorbed by the action clip.
-  - The state handed to the actor is scrubbed of future information: for
-    timesteps after the current one, ``log_trajectory`` and
-    ``log_traffic_light`` are invalidated and zeroed — except the ego's final
-    logged position (x, y), which is kept as the goal.
+  - The state handed to the actor is scrubbed of logged (expert) information:
+    ``log_trajectory`` is invalidated and zeroed entirely — except the ego's
+    final logged position (x, y), which is kept as the goal. All legitimate
+    observation lives in ``sim_trajectory`` (warmup history + log-replayed
+    non-ego objects); ``log_traffic_light`` stays visible up to the current
+    timestep only.
   - Scores are run-to-run reproducible: XLA GPU autotuning is disabled
     (``--xla_gpu_autotune_level=0``, no measurable speed cost).
 
@@ -150,54 +152,50 @@ def load_actor(submission_dir: str) -> tuple[actor_core.WaymaxActorCore, int]:
 def mask_future_information(
     state: datatypes.SimulatorState,
 ) -> datatypes.SimulatorState:
-    """Scrub future information from the state handed to the participant actor.
+    """Scrub logged (expert) information from the state handed to the actor.
 
-    For timesteps strictly after ``state.timestep``, the logged trajectory of
-    every object and the logged traffic-light states are invalidated AND their
-    values zeroed (so ignoring the valid flags leaks nothing). The single
-    exception is the ego's last valid logged POSITION (x, y) — the goal of the
-    scenario; every other field of that frame (velocity, yaw, ...) is zeroed
-    like the rest of the future.
+    ``log_trajectory`` is invalidated AND zeroed everywhere; the single
+    surviving entry is the (x, y) of the ego's last valid logged frame — the
+    goal of the scenario. The log carries nothing else a planner may
+    legitimately use: warmup history and the log-replayed non-ego objects are
+    bit-identical in ``sim_trajectory``, while the ego's post-warmup log rows
+    are the expert trajectory the score is measured against (exposing them up
+    to the current timestep lets a one-step-extrapolation chaser outscore any
+    honest planner). ``log_traffic_light`` stays visible up to the current
+    timestep — traffic lights have no sim-side channel.
     """
     log = state.log_trajectory
     num_steps = log.num_timesteps
     time_idx = jnp.arange(num_steps)
-    visible = time_idx <= state.timestep  # history + current timestep
 
     is_sdc = state.object_metadata.is_sdc
     sdc_valid = log.valid[jnp.argmax(is_sdc)]
     # Last valid logged index of the ego = the goal point.
     goal_idx = (num_steps - 1) - jnp.argmax(sdc_valid[::-1])
 
-    visible2d = jnp.broadcast_to(visible[None, :], log.valid.shape)
-    keep_goal = visible2d | (is_sdc[:, None] & (time_idx == goal_idx)[None, :])
+    keep_goal = is_sdc[:, None] & (time_idx == goal_idx)[None, :]
     new_valid = log.valid & keep_goal
 
-    def scrub_goal(x):
-        # History + the ego goal entry: zero only the hidden future. Visible
-        # history is left bit-identical, including invalid-entry padding values.
+    def scrub_except_goal(x):
+        # Only the goal entry survives, and only its x and y.
         return jnp.where(keep_goal, x, jnp.zeros_like(x))
 
-    def scrub(x):
-        # History only — the goal frame must reveal nothing beyond x, y.
-        return jnp.where(visible2d, x, jnp.zeros_like(x))
-
     new_log = log.replace(
-        x=scrub_goal(log.x),
-        y=scrub_goal(log.y),
-        z=scrub(log.z),
-        vel_x=scrub(log.vel_x),
-        vel_y=scrub(log.vel_y),
-        yaw=scrub(log.yaw),
-        timestamp_micros=scrub(log.timestamp_micros),
-        length=scrub(log.length),
-        width=scrub(log.width),
-        height=scrub(log.height),
+        x=scrub_except_goal(log.x),
+        y=scrub_except_goal(log.y),
+        z=jnp.zeros_like(log.z),
+        vel_x=jnp.zeros_like(log.vel_x),
+        vel_y=jnp.zeros_like(log.vel_y),
+        yaw=jnp.zeros_like(log.yaw),
+        timestamp_micros=jnp.zeros_like(log.timestamp_micros),
+        length=jnp.zeros_like(log.length),
+        width=jnp.zeros_like(log.width),
+        height=jnp.zeros_like(log.height),
         valid=new_valid,
     )
 
     tl = state.log_traffic_light
-    tl_visible = jnp.broadcast_to(visible[None, :], tl.valid.shape)
+    tl_visible = jnp.broadcast_to((time_idx <= state.timestep)[None, :], tl.valid.shape)
     tl_valid = tl.valid & tl_visible
 
     def scrub_tl(x):

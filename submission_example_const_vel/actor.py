@@ -17,10 +17,13 @@ At every simulation step the evaluator calls::
     output = actor.select_action(None, state, actor_state, rng)
 
 where ``state`` is a ``waymax.datatypes.SimulatorState``:
-  - ``state.sim_trajectory`` / ``state.log_trajectory`` contain the history up
-    to the current ``state.timestep``. Future timesteps are invalidated and
-    zeroed — EXCEPT the ego's final logged position (x, y), which is the goal
+  - ``state.sim_trajectory`` contains the history up to the current
+    ``state.timestep`` (warmup + rollout so far; later timesteps are
+    invalidated). Non-ego objects replay their logged trajectories here.
+  - ``state.log_trajectory`` is entirely invalidated and zeroed EXCEPT one
+    entry: the ego's final logged position (x, y) — the goal of the scenario
     (see ``get_goal_xy`` below).
+  - ``state.log_traffic_light`` is visible up to the current timestep.
   - ``state.roadgraph_points`` is the full map crop of the scenario.
   - How you turn the state into features / observations is entirely up to you.
 
