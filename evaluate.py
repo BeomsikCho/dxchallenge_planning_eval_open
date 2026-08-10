@@ -11,6 +11,8 @@ Setup (mirrors the V-Max baseline evaluation):
   - A collision (``overlap``) or offroad (``offroad_in_box``) event zeroes the
     episode score via the multiplicative gate; episodes always run the full
     horizon.
+  - NaN action components are replaced with 0.0 before the dynamics step
+    (equivalent to a legal coast action); inf is absorbed by the action clip.
   - The state handed to the actor is scrubbed of future information: for
     timesteps after the current one, ``log_trajectory`` and
     ``log_traffic_light`` are invalidated and zeroed — except the ego's final
@@ -355,6 +357,9 @@ def main():
     scenario_iter = iter_scenarios(args.path_dataset)
 
     def step_and_measure(state, action):
+        # Mapping NaN to 0.0
+        # (inf needs no handling: the dynamics clips it to the action bounds.)
+        action = action.replace(data=jnp.nan_to_num(action.data))
         new_state = env.step(state, action)
         return new_state, compute_step_metrics(new_state)
 
