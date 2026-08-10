@@ -56,7 +56,6 @@ from waymax import config as _config
 from waymax import dataloader, datatypes, dynamics
 from waymax import env as _env
 from waymax.agents import actor_core
-from waymax.dataloader.dataloader_utils import generate_sharded_filenames
 from waymax.metrics.overlap import OverlapMetric
 
 import challenge_metrics
@@ -214,27 +213,21 @@ def mask_future_information(
 
 
 def iter_scenarios(path: str):
-    """Yield scenarios one by one in canonical order (file by file, record by record).
+    """Yield scenarios one by one via the stock waymax pipeline.
 
-    A fresh single-file pipeline per shard keeps the record order independent
-    of batching and of tf.data's parallel interleave: waymax's sharded '@N'
-    pipeline (num_shards sub-streams + AUTOTUNE interleave) yields records in a
-    different order for batched vs unbatched runs, which would break
-    per-scenario comparability across batch sizes.
+    Every record is yielded exactly once (no shuffle; batching happens later in
+    python, so tf-side ``drop_remainder`` never applies). Ordering contract:
+
+    - Single-file dataset (the official eval set): record order == file order
+      (with one file, only one of the ``num_shards`` sub-streams is non-empty),
+      so ``scenario_index`` stays canonical.
+    - Sharded '@N' dataset: the parallel interleave yields records in a
+      pipeline-defined order, NOT file by file. The order is deterministic for
+      a fixed machine/config, but ``scenario_index`` is not canonical.
+      Full-run mean scores are unaffected.
     """
-    if "@" in os.path.basename(path):
-        files = generate_sharded_filenames(path)
-    else:
-        files = [path]
-
-    for file_path in files:
-        config = _config.DatasetConfig(
-            path=file_path,
-            repeat=1,
-            shuffle_seed=None,
-            num_shards=1,
-        )
-        yield from dataloader.simulator_state_generator(config=config)
+    config = _config.DatasetConfig(path=path, repeat=1, shuffle_seed=None)
+    yield from dataloader.simulator_state_generator(config=config)
 
 
 def iter_batches(scenario_iter, batch_size: int):
