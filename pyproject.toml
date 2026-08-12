@@ -18,7 +18,15 @@ exclude-dependencies = ["tensorflow"]
 
 [tool.uv.sources]
 # waymo-waymax = { git = "https://github.com/waymo-research/waymax.git", rev = "main" }
-waymo-waymax = { git = "https://github.com/waymo-research/waymax.git", rev = "a64dfec9be8576b60d9cecc94f406d9812d4a7d0" }
+waymo-waymax = { path = "../waymax", editable = true }
+
+[build-system]
+requires = ["setuptools>=64", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools]
+packages = ["challenge_metrics"]
+py-modules = ["evaluate"]
 
 [tool.pyright]
 venvPath = "."
