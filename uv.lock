@@ -288,7 +288,7 @@ wheels = [
 [[package]]
 name = "dxchallenge-planning-eval"
 version = "0.1.0"
-source = { virtual = "." }
+source = { editable = "." }
 dependencies = [
     { name = "flax" },
     { name = "jax", extra = ["cuda13"] },
@@ -303,7 +303,7 @@ requires-dist = [
     { name = "jax", extras = ["cuda13"], specifier = "==0.11.0" },
     { name = "numpy", specifier = "==2.5.1" },
     { name = "tensorflow-cpu", specifier = "==2.21.0" },
-    { name = "waymo-waymax", git = "https://github.com/waymo-research/waymax.git?rev=a64dfec9be8576b60d9cecc94f406d9812d4a7d0" },
+    { name = "waymo-waymax", editable = "../waymax" },
 ]
 
 [[package]]
@@ -1918,7 +1918,7 @@ wheels = [
 [[package]]
 name = "waymo-waymax"
 version = "0.1.0"
-source = { git = "https://github.com/waymo-research/waymax.git?rev=a64dfec9be8576b60d9cecc94f406d9812d4a7d0#a64dfec9be8576b60d9cecc94f406d9812d4a7d0" }
+source = { editable = "../waymax" }
 dependencies = [
     { name = "absl-py" },
     { name = "chex" },
@@ -1932,6 +1932,23 @@ dependencies = [
     { name = "numpy" },
     { name = "pillow" },
     { name = "tqdm" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "absl-py", specifier = ">=1.4.0" },
+    { name = "chex", specifier = ">=0.1.6" },
+    { name = "dm-env", specifier = ">=1.6" },
+    { name = "dm-tree", specifier = ">=0.1.8" },
+    { name = "flax", specifier = ">=0.6.7" },
+    { name = "immutabledict", specifier = ">=2.2.3" },
+    { name = "jax", specifier = ">=0.4.6" },
+    { name = "matplotlib", specifier = ">=3.7.1" },
+    { name = "mediapy", specifier = ">=1.1.6" },
+    { name = "numpy", specifier = ">=1.20" },
+    { name = "pillow", specifier = ">=9.4.0" },
+    { name = "tensorflow", specifier = ">=2.11.0" },
+    { name = "tqdm", specifier = ">=4.65.0" },
 ]
 
 [[package]]
