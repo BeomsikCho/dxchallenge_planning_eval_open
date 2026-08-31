@@ -110,7 +110,7 @@ def create_actor(submission_dir: str) -> waymax.agents.actor_core.WaymaxActorCor
 - **`init`/`select_action`은 JAX-traceable해야 한다** (아래 제약 섹션).
 - weight 파일 등은 같은 디렉토리에 두고 `submission_dir` 기준으로 로드.
 - (선택) 모듈 상수 `BATCH_SIZE = N`을 선언하면 그 batch 크기로 평가된다
-  (선언 없으면 64). 채점은 **RTX ????(??GB) 1장**(TBA)에서 수행되므로 본인 모델이
+  (선언 없으면 64). 채점은 **RTX Pro 5000 Blackwell (48GB)** 에서 수행되므로 본인 모델이
   감당할 수 있는 값을 선언할 것 — 너무 크면 OOM으로 제출이 실패하고, 너무
   작으면 느려져 평가 시간 제한(30분)에 걸릴 수 있다.
 - `select_action(params=None, state, actor_state, rng)`이 반환하는
